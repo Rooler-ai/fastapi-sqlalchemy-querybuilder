@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "querybuilder"
+version = "0.0.1"
+description = "Deny-by-default declarative filtering, sorting, and searching for FastAPI + SQLAlchemy 2.0."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE", "NOTICE"]
+# TODO(phase-6): set real author/maintainer before publishing to PyPI.
+authors = [{ name = "querybuilder contributors" }]
+keywords = ["fastapi", "sqlalchemy", "filter", "query", "sort", "search", "pagination", "rest"]
+classifiers = [
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Typing :: Typed",
+]
+dependencies = [
+    "fastapi>=0.115",
+    "sqlalchemy>=2.0",
+]
+
+[project.optional-dependencies]
+# Test/dev tooling and the example app — never runtime deps (the fork's mistake).
+dev = [
+    "pytest>=8",
+    "aiosqlite>=0.20",
+]
+
+[project.urls]
+Homepage = "https://github.com/your-org/querybuilder"
+
+[tool.hatch.build.targets.wheel]
+packages = ["querybuilder"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

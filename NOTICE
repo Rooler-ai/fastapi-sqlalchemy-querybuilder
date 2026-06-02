@@ -1,0 +1,13 @@
+querybuilder
+
+This product is a derivative work that adapts engine concepts and the JSON filter
+wire format from:
+
+  fastapi-querybuilder by bhadri01
+  https://github.com/bhadri01/fastapi-querybuilder
+  Licensed under the MIT License.
+
+Portions Copyright (c) 2025 bhadri01.
+
+The full MIT license text (covering both the original and this derivative work)
+is in the LICENSE file.
