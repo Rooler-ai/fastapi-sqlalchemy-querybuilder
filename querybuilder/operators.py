@@ -15,8 +15,8 @@ names or values. Equality matches the operand against member value *or* name;
 substring operators match the member value. Raw ``Enum("a", "b")`` columns with no
 Python class fall back to the text comparison (there the stored text *is* the value).
 
-Per-type operator *validation* (rejecting e.g. ``$contains`` on an integer) is
-deferred to Phase 2; this module only defines the operators themselves.
+Per-type operator *validation* (rejecting e.g. ``$contains`` on an integer) lives
+in ``validation.py``; this module only defines the operators themselves.
 """
 
 from __future__ import annotations

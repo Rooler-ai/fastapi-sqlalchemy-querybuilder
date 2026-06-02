@@ -33,6 +33,11 @@ from .columns import (
 from .errors import FilterError, SortError
 from .operators import LOGICAL_OPERATORS, NULL_OPERATORS, get_comparison_operators
 from .resolver import JoinCache, resolve_path
+from .validation import validate_operator
+
+#: Default bounds on the filter payload (spec §19), overridable per call.
+DEFAULT_MAX_FILTER_BYTES = 8192
+DEFAULT_MAX_FILTER_DEPTH = 10
 
 
 def build_query(
@@ -42,6 +47,8 @@ def build_query(
     allowed_filters: Optional[Any] = None,
     allowed_sorts: Optional[Any] = None,
     allowed_search: Optional[Any] = None,
+    max_filter_bytes: int = DEFAULT_MAX_FILTER_BYTES,
+    max_filter_depth: int = DEFAULT_MAX_FILTER_DEPTH,
 ) -> Select:
     """Build a ``Select`` for ``model`` from ``params``.
 
@@ -50,6 +57,9 @@ def build_query(
 
     The ``allowed_*`` arguments optionally narrow the model's declared allowlists
     for this endpoint; each must be a subset of the model declaration.
+
+    ``max_filter_bytes`` / ``max_filter_depth`` bound the filter payload size and
+    its ``$and``/``$or`` nesting depth (spec §19).
     """
     query: Select = select(model)
     joins: JoinCache = {}  # shared across filters + search + sort (spec §10)
@@ -60,10 +70,13 @@ def build_query(
 
     filters = getattr(params, "filters", None)
     if filters:
+        if len(filters.encode("utf-8")) > max_filter_bytes:
+            raise FilterError("Filter payload too large.")
         parsed = _parse_filter_json(filters)
         expr, query = _parse_filters(
             model, parsed, query, joins, filterable,
             case_sensitive=getattr(params, "case_sensitive", False),
+            max_depth=max_filter_depth,
         )
         if expr is not None:
             query = query.where(expr)
@@ -104,9 +117,12 @@ def _parse_filters(
     filterable: frozenset,
     *,
     case_sensitive: bool,
+    depth: int = 0,
+    max_depth: int = DEFAULT_MAX_FILTER_DEPTH,
 ) -> Tuple[Optional[Any], Select]:
     """Recursively build the predicate tree. ``joins`` is threaded through every
     ``$and``/``$or`` branch so a relationship is joined once, not once per branch.
+    ``depth`` counts ``$and``/``$or`` nesting and is bounded by ``max_depth``.
     """
     if not isinstance(filters, dict):
         raise FilterError("Invalid filter format.")
@@ -116,6 +132,8 @@ def _parse_filters(
 
     for key, value in filters.items():
         if key in LOGICAL_OPERATORS:
+            if depth + 1 > max_depth:
+                raise FilterError("Filter nesting too deep.")
             if not isinstance(value, list):
                 raise FilterError("Invalid filter format.")
             sub_expressions = []
@@ -123,6 +141,7 @@ def _parse_filters(
                 sub_expr, query = _parse_filters(
                     model, sub_filter, query, joins, filterable,
                     case_sensitive=case_sensitive,
+                    depth=depth + 1, max_depth=max_depth,
                 )
                 if sub_expr is not None:
                     sub_expressions.append(sub_expr)
@@ -135,6 +154,7 @@ def _parse_filters(
             for operator, operand in value.items():
                 if operator not in operators:
                     raise FilterError("Invalid or unsupported operator.")
+                validate_operator(column, operator)  # type-aware (spec §9)
                 if operator in NULL_OPERATORS:
                     expressions.append(operators[operator](column))
                 else:

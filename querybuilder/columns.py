@@ -7,6 +7,7 @@ across modules and they drifted.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Date, DateTime, Enum, String
@@ -55,3 +56,9 @@ def is_integer_column(column: Any) -> bool:
 
 def is_boolean_column(column: Any) -> bool:
     return _python_type(column) is bool
+
+
+def is_numeric_column(column: Any) -> bool:
+    # bool is excluded: its python_type is bool, which is not in this set
+    # (membership compares by ==, and bool != int as type objects).
+    return _python_type(column) in (int, float, Decimal)
