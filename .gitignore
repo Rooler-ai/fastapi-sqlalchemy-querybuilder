@@ -11,6 +11,9 @@ dist/
 venv/
 env/
 
+# Docs site (mkdocs output)
+site/
+
 # Test / coverage
 .pytest_cache/
 .coverage

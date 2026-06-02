@@ -3,17 +3,20 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "querybuilder"
-version = "0.0.1"
+name = "fastapi-sqlalchemy-querykit"
+dynamic = ["version"]
 description = "Deny-by-default declarative filtering, sorting, and searching for FastAPI + SQLAlchemy 2.0."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE", "NOTICE"]
-# TODO(phase-6): set real author/maintainer before publishing to PyPI.
-authors = [{ name = "querybuilder contributors" }]
-keywords = ["fastapi", "sqlalchemy", "filter", "query", "sort", "search", "pagination", "rest"]
+authors = [{ name = "Yaqupboyev Yoqubboy", email = "yoqubboy.yaqupboyev@rooler.ai" }]
+keywords = [
+    "fastapi", "sqlalchemy", "filter", "filtering", "query", "querybuilder",
+    "sort", "search", "rest", "api", "pagination",
+]
 classifiers = [
+    "Development Status :: 4 - Beta",
     "Framework :: FastAPI",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
@@ -21,6 +24,8 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Topic :: Database",
+    "Topic :: Internet :: WWW/HTTP",
     "Typing :: Typed",
 ]
 dependencies = [
@@ -29,15 +34,27 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Test/dev tooling and the example app — never runtime deps (the fork's mistake).
+# Test/dev tooling — never runtime deps (the fork's mistake).
 dev = [
     "pytest>=8",
     "aiosqlite>=0.20",
 ]
+# Documentation site.
+docs = [
+    "mkdocs-material>=9.5",
+]
 
 [project.urls]
-Homepage = "https://github.com/your-org/querybuilder"
+Homepage = "https://github.com/Rooler-ai/fastapi-sqlalchemy-querybuilder"
+Repository = "https://github.com/Rooler-ai/fastapi-sqlalchemy-querybuilder"
+Documentation = "https://rooler-ai.github.io/fastapi-sqlalchemy-querybuilder/"
+Changelog = "https://github.com/Rooler-ai/fastapi-sqlalchemy-querybuilder/blob/main/CHANGELOG.md"
 
+# Single source of truth for the version: querybuilder/__init__.py __version__.
+[tool.hatch.version]
+path = "querybuilder/__init__.py"
+
+# Distribution is `fastapi-sqlalchemy-querykit`; the import package stays `querybuilder`.
 [tool.hatch.build.targets.wheel]
 packages = ["querybuilder"]
 

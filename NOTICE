@@ -1,4 +1,4 @@
-querybuilder
+fastapi-sqlalchemy-querykit
 
 This product is a derivative work that adapts engine concepts and the JSON filter
 wire format from:

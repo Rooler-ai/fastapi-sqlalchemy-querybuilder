@@ -1,20 +1,27 @@
-# querybuilder
+# fastapi-sqlalchemy-querykit
 
 Deny-by-default declarative filtering, sorting, and searching for **FastAPI +
-SQLAlchemy 2.0**. A field is filterable, sortable, or searchable only if the model
-explicitly declares it — the opposite of the open-by-default fork this is derived
-from.
+SQLAlchemy 2.0** (async-safe). A field is filterable, sortable, or searchable only
+if the model explicitly declares it — the opposite of the open-by-default library
+this is derived from.
 
-> Status: **early development** (Phase 1 of the roadmap — safe core). Working name;
-> see `../querybuilder-spec.md` for the full design.
+```bash
+pip install fastapi-sqlalchemy-querykit
+```
+
+> Distribution: `fastapi-sqlalchemy-querykit` · import package: `querybuilder`.
+> Full docs in [`docs/`](docs/index.md).
 
 ## Why
 
 - **Deny by default.** Undeclared fields return a generic 400, never a silent query.
 - **Declare policy on the model.** A `Queryable` mixin lists the allowed fields once;
   endpoints may narrow but never widen.
-- **Correct relationship joins.** Two paths to the same model get two aliases
-  (the fork collapsed them); the join cache is shared across filter/search/sort.
+- **Correct relationships.** Filters and search across relationships compile to
+  correlated `EXISTS` (`.has()` / `.any()`) — no row fan-out, no `DISTINCT`, to-many
+  supported; two paths to the same model never collide. Sorting uses path-keyed joins.
+- **Type-aware & enum-safe.** Operators are validated against the column type; enums
+  match by value (Postgres-safe).
 - **Caller-owned base scope.** The builder is purely additive — it never adds or
   inspects your own `WHERE` (tenant, soft-delete, visibility).
 
@@ -35,7 +42,7 @@ async def list_users(db, params: QueryParams):
     return (await db.execute(stmt)).scalars().all()
 ```
 
-```
+```text
 GET /users?filters={"status":{"$eq":"active"},"organization.name":{"$contains":"acme"}}&sort=created_at:desc&search=jdoe
 ```
 
@@ -58,6 +65,14 @@ The model declares the maximum; an endpoint may expose a subset (never a superse
 ```python
 stmt = build_query(User, params, allowed_filters={"status", "username"})
 ```
+
+## Documentation
+
+- [Operator reference](docs/operators.md) — wire format, every operator, the per-type matrix
+- [Guide](docs/guide.md) — `Queryable`, relationships, search, sort, errors, limits, startup validation
+- [FastAPI integration](docs/integration.md)
+
+Build the docs site locally: `pip install -e ".[docs]" && mkdocs serve`.
 
 ## Development
 

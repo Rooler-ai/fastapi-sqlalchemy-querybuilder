@@ -1,0 +1,37 @@
+site_name: fastapi-sqlalchemy-querykit
+site_description: Deny-by-default declarative filtering, sorting, and searching for FastAPI + SQLAlchemy 2.0.
+site_url: https://rooler-ai.github.io/fastapi-sqlalchemy-querybuilder/
+repo_url: https://github.com/Rooler-ai/fastapi-sqlalchemy-querybuilder
+repo_name: Rooler-ai/fastapi-sqlalchemy-querybuilder
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - content.code.copy
+    - toc.follow
+  palette:
+    - scheme: default
+      primary: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - scheme: slate
+      primary: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - tables
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - toc:
+      permalink: true
+
+nav:
+  - Home: index.md
+  - Operator reference: operators.md
+  - Guide: guide.md
+  - FastAPI integration: integration.md
