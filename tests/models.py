@@ -93,7 +93,7 @@ class User(Base, Queryable):
         "posts.title", "posts.category.name",   # to-many -> EXISTS
     })
     __sortable__ = frozenset({"username", "status", "created_at", "organization.name"})
-    __searchable__ = frozenset({"username", "organization.name"})
+    __searchable__ = frozenset({"username", "organization.name", "posts.title"})
 
 
 class Post(Base):

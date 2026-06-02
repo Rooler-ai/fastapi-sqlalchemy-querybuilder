@@ -41,3 +41,48 @@ def ensure_allowed(
     """Raise ``error_cls(message)`` if ``field_path`` is not allowlisted."""
     if field_path not in allowed:
         raise error_cls(message)
+
+
+def validate_queryable(model) -> None:
+    """Validate a model's Queryable allowlists at startup (spec §8).
+
+    Every declared path must resolve to a real leaf column — each segment a real
+    relationship, the leaf a real column — so typos like ``"organizaton.name"``
+    fail at deploy time rather than per request. ``__sortable__`` additionally may
+    not cross a to-many relationship (you can't ``ORDER BY`` a to-many); to-many
+    paths are fine in ``__filterable__`` / ``__searchable__`` (they compile to
+    EXISTS). Raises :class:`QueryConfigurationError` naming the offending path.
+
+    Call once at startup, e.g. ``validate_queryables(User, Order, ...)``. Run it
+    *after* all models are imported (i.e. in app startup, not at a module top
+    level): it reads relationship metadata, which requires SQLAlchemy mappers to
+    be configured — calling it too early surfaces SQLAlchemy's own error, not a
+    :class:`QueryConfigurationError`.
+    """
+    from .errors import FilterError, QueryConfigurationError
+    from .resolver import describe_path
+
+    name = getattr(model, "__name__", repr(model))
+    for attr, allow_to_many in (
+        ("__filterable__", True),
+        ("__searchable__", True),
+        ("__sortable__", False),
+    ):
+        for path in getattr(model, attr, frozenset()):
+            try:
+                _, has_to_many = describe_path(model, path.split("."))
+            except FilterError:
+                raise QueryConfigurationError(
+                    f"{name}.{attr}: path {path!r} does not resolve to a column."
+                )
+            if has_to_many and not allow_to_many:
+                raise QueryConfigurationError(
+                    f"{name}.{attr}: path {path!r} crosses a to-many relationship, "
+                    f"which cannot be sorted."
+                )
+
+
+def validate_queryables(*models) -> None:
+    """Validate several models' allowlists — call once at app startup."""
+    for model in models:
+        validate_queryable(model)

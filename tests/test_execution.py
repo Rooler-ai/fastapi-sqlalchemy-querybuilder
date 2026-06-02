@@ -197,3 +197,17 @@ def test_isnull_on_relationship_path_requires_a_related_row(session):
     # $isnotnull matches the user whose org has a region with a non-null name.
     matched = _rows(session, filters='{"organization.region.name": {"$isnotnull": true}}')
     assert [r.username for r in matched] == ["U1"]
+
+
+def test_to_many_search_finds_user_once(session):
+    # search hits posts.title (a to-many searchable path) via EXISTS; U1 has two
+    # matching posts but must come back exactly once.
+    u1, u2 = _seed_for_posts(session)
+    session.add_all([
+        Post(title="hello world", author=u1),
+        Post(title="hello again", author=u1),
+        Post(title="unrelated", author=u2),
+    ])
+    session.commit()
+    rows = _rows(session, search="hello")
+    assert [r.username for r in rows] == ["U1"]

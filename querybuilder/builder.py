@@ -5,14 +5,14 @@ Pipeline order (spec §10):
 1. Start from ``select(model)``. The caller owns the mandatory base scope
    (e.g. tenant / soft-delete / visibility filters); the builder never adds nor
    inspects it — it ANDs cleanly onto whatever the caller has.
-2. Filters — deny-by-default allowlist, then a predicate per field. Relationship
-   paths compile to correlated EXISTS (``.has()`` for to-one, ``.any()`` for
-   to-many), so they never join or fan-out the root; root columns compile directly.
-3. Search — OR across the declared searchable set (path-keyed JOINs).
-4. Sort — validated against the sortable set (path-keyed JOINs).
+2. Filters — deny-by-default allowlist, then a predicate per field.
+3. Search — OR a single term across the declared searchable set.
+4. Sort — validated against the sortable set.
 
-Search and sort share one path-keyed join cache so a relationship is joined at
-most once across them; filters add no joins.
+Relationships in a WHERE position (filters and search) compile to correlated
+EXISTS (``.has()`` for to-one, ``.any()`` for to-many), so they never join or
+fan-out the root. Only sort joins — relationships in ORDER BY use the path-keyed
+LEFT-JOIN resolver, because a column must be projected to be ordered.
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import String, asc, cast, desc, func, or_, select
-from sqlalchemy.orm import RelationshipProperty
 from sqlalchemy.sql import Select, and_
 
 from .allowlist import effective_allowlist, ensure_allowed
@@ -34,8 +33,13 @@ from .columns import (
     is_string_column,
 )
 from .errors import FilterError, SortError
-from .operators import LOGICAL_OPERATORS, NULL_OPERATORS, get_comparison_operators
-from .resolver import JoinCache, resolve_path
+from .operators import (
+    LOGICAL_OPERATORS,
+    NULL_OPERATORS,
+    enum_value_members,
+    get_comparison_operators,
+)
+from .resolver import JoinCache, describe_path, resolve_path
 from .validation import validate_operator
 
 #: Default bounds on the filter payload (spec §19), overridable per call.
@@ -65,7 +69,6 @@ def build_query(
     its ``$and``/``$or`` nesting depth (spec §19).
     """
     query: Select = select(model)
-    joins: JoinCache = {}  # shared across filters + search + sort (spec §10)
 
     filterable = effective_allowlist(model, "__filterable__", allowed_filters)
     sortable = effective_allowlist(model, "__sortable__", allowed_sorts)
@@ -86,14 +89,14 @@ def build_query(
 
     search = getattr(params, "search", None)
     if search:
-        expr, query = _build_search(model, search, query, joins, searchable)
+        expr = _build_search(model, search, searchable)
         if expr is not None:
             query = query.where(expr)
 
     sort = getattr(params, "sort", None)
     if sort:
         query = _apply_sort(
-            model, sort, query, joins, sortable,
+            model, sort, query, sortable,
             case_sensitive=getattr(params, "case_sensitive", False),
         )
 
@@ -179,67 +182,52 @@ def _field_predicate(model, parts: List[str], operator: str, operand: Any, opera
             return operators[operator](column)
         return operators[operator](column, operand)
 
-    if len(parts) == 1:
-        return make_leaf(_root_column(model, parts[0]))
-    return _relationship_predicate(model, parts, make_leaf)
+    leaf, _ = describe_path(model, parts)
+    predicate = make_leaf(leaf)
+    return predicate if len(parts) == 1 else _wrap_relationship(model, parts, predicate)
 
 
-def _root_column(model, name: str) -> Any:
-    attr = getattr(model, name, None)
-    if attr is None or isinstance(getattr(attr, "property", None), RelationshipProperty):
-        # Missing, or a bare relationship with no leaf column.
-        raise FilterError("Unknown or disallowed filter field.")
-    return attr
-
-
-def _relationship_predicate(model, parts: List[str], make_leaf) -> Any:
-    """Compose ``.has()`` (to-one) / ``.any()`` (to-many) from the leaf outward, so
-    the path becomes a correlated EXISTS that never multiplies root rows.
-    Auto-selected by ``uselist`` — the caller never chooses join vs EXISTS."""
+def _wrap_relationship(model, parts: List[str], inner: Any) -> Any:
+    """Wrap a prebuilt leaf predicate in the ``.has()`` (to-one) / ``.any()``
+    (to-many) chain for ``parts[:-1]``, yielding a correlated EXISTS. Auto-selected
+    by ``uselist`` — the caller never chooses join vs EXISTS. Shared by filters and
+    search; the path is assumed already validated by ``describe_path``."""
     name, rest = parts[0], parts[1:]
-    rel_attr = getattr(model, name, None)
-    prop = getattr(rel_attr, "property", None)
-    if not isinstance(prop, RelationshipProperty):
-        raise FilterError("Unknown or disallowed filter field.")
-
-    related = prop.mapper.class_
-    if len(rest) == 1:
-        leaf = getattr(related, rest[0], None)
-        if leaf is None or isinstance(getattr(leaf, "property", None), RelationshipProperty):
-            raise FilterError("Unknown or disallowed filter field.")
-        inner = make_leaf(leaf)
-    else:
-        inner = _relationship_predicate(related, rest, make_leaf)
-
-    return rel_attr.any(inner) if prop.uselist else rel_attr.has(inner)
+    rel_attr = getattr(model, name)
+    prop = rel_attr.property
+    wrapped = inner if len(rest) == 1 else _wrap_relationship(prop.mapper.class_, rest, inner)
+    return rel_attr.any(wrapped) if prop.uselist else rel_attr.has(wrapped)
 
 
-def _build_search(
-    model,
-    term: str,
-    query: Select,
-    joins: JoinCache,
-    searchable: frozenset,
-) -> Tuple[Optional[Any], Select]:
+def _build_search(model, term: str, searchable: frozenset) -> Optional[Any]:
     """OR a single search term across the declared searchable paths.
 
-    Iterates the declared set (sorted for deterministic SQL); the client supplies
-    only the term, never the field list, so there is no per-field allowlist check
-    here. To-one paths join without fan-out, so no DISTINCT is needed.
+    Relationship paths compile to correlated EXISTS (to-many included); root
+    columns compile directly. The client supplies only the term, never the field
+    list, so there is no per-field allowlist check here.
     """
     expressions = []
-    for field_path in sorted(searchable):
-        column, query = resolve_path(model, field_path.split("."), query, joins)
-        expr = _search_expr(column, term)
-        if expr is not None:
-            expressions.append(expr)
-    return (or_(*expressions) if expressions else None), query
+    for path in sorted(searchable):
+        parts = path.split(".")
+        leaf, _ = describe_path(model, parts)
+        expr = _search_leaf(leaf, term)
+        if expr is None:
+            continue
+        expressions.append(expr if len(parts) == 1 else _wrap_relationship(model, parts, expr))
+    return or_(*expressions) if expressions else None
 
 
-def _search_expr(column: Any, term: str):
-    """Per-column-type search expression, or None when the term doesn't apply."""
+def _search_leaf(column: Any, term: str):
+    """Per-column-type search expression, or None when the term doesn't apply.
+
+    Enum search matches by VALUE (resolving members whose value contains the term),
+    consistent with ``$contains`` filtering — not the stored member name.
+    """
     if is_enum_column(column):
-        return cast(column, String).ilike(f"%{term}%")
+        members = enum_value_members(column, term)
+        if members is None:  # raw value enum (no Python class) -> text match
+            return cast(column, String).ilike(f"%{term}%")
+        return column.in_(members)
     if is_string_column(column):
         return column.ilike(f"%{term}%")
     if is_integer_column(column):
@@ -256,11 +244,11 @@ def _apply_sort(
     model,
     sort_value: str,
     query: Select,
-    joins: JoinCache,
     sortable: frozenset,
     *,
     case_sensitive: bool,
 ) -> Select:
+    joins: JoinCache = {}  # path-keyed; reused across multi-clause sorts
     order_expressions = []
     for path_parts, direction in _parse_sort_clauses(sort_value):
         field_path = ".".join(path_parts)

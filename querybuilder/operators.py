@@ -88,6 +88,16 @@ def _enum_match(enum_class, values: List[Any], match: str) -> List[Any]:
     return result
 
 
+def enum_value_members(column, term: str):
+    """Members of an enum column whose ``.value`` contains ``term`` (case-insensitive),
+    or ``None`` if the column's Enum has no Python class (a raw value enum). Lets
+    value-based search reuse the same member resolution as ``$contains`` filtering."""
+    enum_class = _enum_class(column)
+    if enum_class is None:
+        return None
+    return _enum_match(enum_class, [term], "contains")
+
+
 # --- string helpers ---------------------------------------------------------
 
 def _casefold_string_like(value: Any):
