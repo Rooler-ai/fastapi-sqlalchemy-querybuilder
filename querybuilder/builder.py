@@ -3,14 +3,16 @@
 
 Pipeline order (spec §10):
 1. Start from ``select(model)``. The caller owns the mandatory base scope
-   (tenant ``company_id``, soft-delete ``is_deleted``); the builder never adds
-   nor inspects it — it ANDs cleanly onto whatever the caller has.
-2. Filters — deny-by-default allowlist, then path-keyed joins, then predicates.
-3. Search — OR across the declared searchable set.
-4. Sort — validated against the sortable set.
+   (e.g. tenant / soft-delete / visibility filters); the builder never adds nor
+   inspects it — it ANDs cleanly onto whatever the caller has.
+2. Filters — deny-by-default allowlist, then a predicate per field. Relationship
+   paths compile to correlated EXISTS (``.has()`` for to-one, ``.any()`` for
+   to-many), so they never join or fan-out the root; root columns compile directly.
+3. Search — OR across the declared searchable set (path-keyed JOINs).
+4. Sort — validated against the sortable set (path-keyed JOINs).
 
-A single path-keyed join cache is shared across all three phases so a
-relationship is joined at most once per request.
+Search and sort share one path-keyed join cache so a relationship is joined at
+most once across them; filters add no joins.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ from functools import lru_cache
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import String, asc, cast, desc, func, or_, select
+from sqlalchemy.orm import RelationshipProperty
 from sqlalchemy.sql import Select, and_
 
 from .allowlist import effective_allowlist, ensure_allowed
@@ -73,8 +76,8 @@ def build_query(
         if len(filters.encode("utf-8")) > max_filter_bytes:
             raise FilterError("Filter payload too large.")
         parsed = _parse_filter_json(filters)
-        expr, query = _parse_filters(
-            model, parsed, query, joins, filterable,
+        expr = _parse_filters(
+            model, parsed, filterable,
             case_sensitive=getattr(params, "case_sensitive", False),
             max_depth=max_filter_depth,
         )
@@ -112,17 +115,17 @@ def _parse_filter_json(raw: str) -> Dict:
 def _parse_filters(
     model,
     filters: Any,
-    query: Select,
-    joins: JoinCache,
     filterable: frozenset,
     *,
     case_sensitive: bool,
     depth: int = 0,
     max_depth: int = DEFAULT_MAX_FILTER_DEPTH,
-) -> Tuple[Optional[Any], Select]:
-    """Recursively build the predicate tree. ``joins`` is threaded through every
-    ``$and``/``$or`` branch so a relationship is joined once, not once per branch.
-    ``depth`` counts ``$and``/``$or`` nesting and is bounded by ``max_depth``.
+) -> Optional[Any]:
+    """Recursively build the filter predicate tree.
+
+    Root-column fields compile to a direct predicate; relationship paths compile
+    to correlated EXISTS, so nothing is joined onto the outer query here. ``depth``
+    counts ``$and``/``$or`` nesting and is bounded by ``max_depth``.
     """
     if not isinstance(filters, dict):
         raise FilterError("Invalid filter format.")
@@ -136,33 +139,79 @@ def _parse_filters(
                 raise FilterError("Filter nesting too deep.")
             if not isinstance(value, list):
                 raise FilterError("Invalid filter format.")
-            sub_expressions = []
-            for sub_filter in value:
-                sub_expr, query = _parse_filters(
-                    model, sub_filter, query, joins, filterable,
-                    case_sensitive=case_sensitive,
-                    depth=depth + 1, max_depth=max_depth,
+            sub_expressions = [
+                sub
+                for sub in (
+                    _parse_filters(
+                        model, sub_filter, filterable,
+                        case_sensitive=case_sensitive,
+                        depth=depth + 1, max_depth=max_depth,
+                    )
+                    for sub_filter in value
                 )
-                if sub_expr is not None:
-                    sub_expressions.append(sub_expr)
+                if sub is not None
+            ]
             if sub_expressions:
                 expressions.append(LOGICAL_OPERATORS[key](*sub_expressions))
 
         elif isinstance(value, dict):
             ensure_allowed(key, filterable, FilterError, "Unknown or disallowed filter field.")
-            column, query = resolve_path(model, key.split("."), query, joins)
+            parts = key.split(".")
             for operator, operand in value.items():
-                if operator not in operators:
-                    raise FilterError("Invalid or unsupported operator.")
-                validate_operator(column, operator)  # type-aware (spec §9)
-                if operator in NULL_OPERATORS:
-                    expressions.append(operators[operator](column))
-                else:
-                    expressions.append(operators[operator](column, operand))
+                expressions.append(
+                    _field_predicate(model, parts, operator, operand, operators)
+                )
         else:
             raise FilterError("Invalid filter format.")
 
-    return (and_(*expressions) if expressions else None), query
+    return and_(*expressions) if expressions else None
+
+
+def _field_predicate(model, parts: List[str], operator: str, operand: Any, operators) -> Any:
+    """One field predicate: a direct comparison for a root column, or a correlated
+    EXISTS chain for a relationship path. Type validation runs on the leaf column."""
+    if operator not in operators:
+        raise FilterError("Invalid or unsupported operator.")
+
+    def make_leaf(column):
+        validate_operator(column, operator)  # type-aware (spec §9), on the leaf
+        if operator in NULL_OPERATORS:
+            return operators[operator](column)
+        return operators[operator](column, operand)
+
+    if len(parts) == 1:
+        return make_leaf(_root_column(model, parts[0]))
+    return _relationship_predicate(model, parts, make_leaf)
+
+
+def _root_column(model, name: str) -> Any:
+    attr = getattr(model, name, None)
+    if attr is None or isinstance(getattr(attr, "property", None), RelationshipProperty):
+        # Missing, or a bare relationship with no leaf column.
+        raise FilterError("Unknown or disallowed filter field.")
+    return attr
+
+
+def _relationship_predicate(model, parts: List[str], make_leaf) -> Any:
+    """Compose ``.has()`` (to-one) / ``.any()`` (to-many) from the leaf outward, so
+    the path becomes a correlated EXISTS that never multiplies root rows.
+    Auto-selected by ``uselist`` — the caller never chooses join vs EXISTS."""
+    name, rest = parts[0], parts[1:]
+    rel_attr = getattr(model, name, None)
+    prop = getattr(rel_attr, "property", None)
+    if not isinstance(prop, RelationshipProperty):
+        raise FilterError("Unknown or disallowed filter field.")
+
+    related = prop.mapper.class_
+    if len(rest) == 1:
+        leaf = getattr(related, rest[0], None)
+        if leaf is None or isinstance(getattr(leaf, "property", None), RelationshipProperty):
+            raise FilterError("Unknown or disallowed filter field.")
+        inner = make_leaf(leaf)
+    else:
+        inner = _relationship_predicate(related, rest, make_leaf)
+
+    return rel_attr.any(inner) if prop.uselist else rel_attr.has(inner)
 
 
 def _build_search(

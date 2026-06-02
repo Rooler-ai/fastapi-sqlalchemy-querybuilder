@@ -61,6 +61,12 @@ class Address(Base):
     city: Mapped[str] = mapped_column(String)
 
 
+class Category(Base):
+    __tablename__ = "categories"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+
+
 class User(Base, Queryable):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -84,6 +90,7 @@ class User(Base, Queryable):
         "username", "status", "stage", "age", "is_verified", "created_at",
         "home_address.city", "work_address.city",
         "organization.name", "organization.region.name",
+        "posts.title", "posts.category.name",   # to-many -> EXISTS
     })
     __sortable__ = frozenset({"username", "status", "created_at", "organization.name"})
     __searchable__ = frozenset({"username", "organization.name"})
@@ -94,7 +101,9 @@ class Post(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String)
     author_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    category_id: Mapped[int] = mapped_column(ForeignKey("categories.id"), nullable=True)
     author: Mapped["User"] = relationship("User", back_populates="posts")
+    category: Mapped["Category"] = relationship("Category")
 
 
 def make_params(filters=None, sort=None, search=None, case_sensitive=False):

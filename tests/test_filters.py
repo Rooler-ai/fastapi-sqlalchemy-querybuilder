@@ -93,44 +93,60 @@ def test_date_only_eq_expands_to_day_range():
     assert ">=" in sql and "<" in sql
 
 
-# --- relationship joins -----------------------------------------------------
+# --- relationship filters compile to correlated EXISTS (no joins, no fan-out) -
 
-def test_to_one_relationship_filter_joins():
+def test_to_one_relationship_filter_uses_exists():
     sql = _sql('{"organization.name": {"$eq": "acme"}}')
-    assert sql.upper().count("JOIN ORGANIZATIONS") == 1
-    assert "lower(organizations_1.name) = 'acme'" in sql.lower()
+    assert "EXISTS" in sql.upper()
+    assert "JOIN" not in sql.upper()
+    assert "users.organization_id" in sql.lower()
+    assert "lower(organizations.name) = 'acme'" in sql.lower()
 
 
-def test_two_level_relationship_chain_joins_both():
+def test_two_level_relationship_chain_nests_exists():
     sql = _sql('{"organization.region.name": {"$eq": "west"}}')
-    assert sql.upper().count("JOIN ORGANIZATIONS") == 1
-    assert sql.upper().count("JOIN REGIONS") == 1
-    assert "regions_1.name" in sql.lower()
+    assert sql.upper().count("EXISTS") == 2
+    assert "organizations" in sql.lower() and "regions" in sql.lower()
+    assert "west" in sql.lower()
 
 
-# --- THE headline fix: two paths to the same model get two aliases ----------
+def test_to_many_filter_uses_exists_any():
+    sql = _sql('{"posts.title": {"$contains": "hi"}}')
+    assert "EXISTS" in sql.upper()
+    assert "JOIN" not in sql.upper()
+    # Correlated on the to-many FK — no fan-out join.
+    assert "users.id = posts.author_id" in sql.lower()
 
-def test_same_model_two_paths_get_two_distinct_aliases():
+
+def test_to_many_chain_nests_exists():
+    sql = _sql('{"posts.category.name": {"$eq": "tech"}}')
+    assert sql.upper().count("EXISTS") == 2
+    assert "posts" in sql.lower() and "categories" in sql.lower()
+
+
+# --- THE Phase 1 headline, now via independent EXISTS -----------------------
+
+def test_same_model_two_paths_are_independent_exists():
     sql = _sql('{"home_address.city": {"$eq": "A"}, "work_address.city": {"$eq": "B"}}')
-    # Two separate joins to addresses, not one collapsed alias.
-    assert sql.upper().count("JOIN ADDRESSES") == 2
-    assert "addresses_1.city" in sql.lower()
-    assert "addresses_2.city" in sql.lower()
-    # Both predicates survive, on different aliases.
+    # Two independent correlated EXISTS — there is no shared alias to collide
+    # (the fork's bug); each correlates to its own FK.
+    assert sql.upper().count("EXISTS") == 2
+    assert "users.home_address_id" in sql.lower()
+    assert "users.work_address_id" in sql.lower()
     assert "'a'" in sql.lower() and "'b'" in sql.lower()
 
 
-def test_shared_join_cache_across_or_recursion():
-    # Same relationship referenced twice inside $or must join only once.
-    sql = _sql('{"$or": [{"organization.name": {"$eq": "x"}}, {"organization.name": {"$eq": "y"}}]}')
-    assert sql.upper().count("JOIN ORGANIZATIONS") == 1
+def test_or_of_two_relationship_conditions():
+    sql = _sql('{"$or": [{"organization.name": {"$eq": "x"}}, {"posts.title": {"$eq": "y"}}]}')
+    assert "OR" in sql.upper()
+    assert sql.upper().count("EXISTS") == 2
 
 
-def test_shared_join_cache_across_filter_and_sort_phases():
-    # The join cache is shared across filter + sort (spec §10), so a relationship
-    # referenced by both is joined exactly once.
+def test_filter_exists_and_sort_join_coexist():
+    # Filters use EXISTS; sort still uses a path-keyed JOIN — independent now.
     sql = to_sql(build_query(User, make_params(
         filters='{"organization.name": {"$eq": "acme"}}', sort="organization.name:asc")))
+    assert "EXISTS" in sql.upper()
     assert sql.upper().count("JOIN ORGANIZATIONS") == 1
 
 

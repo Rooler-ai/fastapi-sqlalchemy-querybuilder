@@ -44,11 +44,12 @@ def resolve_path(
 
         if isinstance(prop, RelationshipProperty):
             if prop.uselist:
-                # To-many: a plain join would multiply root rows and corrupt the
-                # pagination count. EXISTS handling is Phase 3.
+                # A plain join across a to-many would multiply root rows and
+                # corrupt the count. Filters handle to-many via correlated EXISTS
+                # (see builder._relationship_predicate); sorting/searching by a
+                # to-many column is not supported (you can't ORDER BY / ILIKE it).
                 raise QueryConfigurationError(
-                    "To-many relationship paths are not supported yet "
-                    "(planned for the EXISTS strategy)."
+                    "To-many relationship paths are not supported for sorting or searching."
                 )
             related = prop.mapper.class_
             rel_path.append(attr)
