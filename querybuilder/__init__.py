@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from .allowlist import validate_queryable, validate_queryables
 from .builder import build_query
+from .config import FieldConfig, QueryConfig, build_query_config
 from .errors import (
     FilterError,
     QueryBuilderError,
@@ -17,7 +18,16 @@ from .errors import (
     SortError,
 )
 from .mixin import Queryable
+from .pagination import (
+    Page,
+    PageMeta,
+    PageParams,
+    build_page_meta,
+    page_params,
+    paginate,
+)
 from .params import QueryParams
+from .runner import ScopeFn, list_and_paginate
 
 __all__ = [
     "build_query",
@@ -30,6 +40,20 @@ __all__ = [
     "SortError",
     "SearchError",
     "QueryConfigurationError",
+    # pagination
+    "Page",
+    "PageMeta",
+    "PageParams",
+    "page_params",
+    "paginate",
+    "build_page_meta",
+    # query-config introspection
+    "QueryConfig",
+    "FieldConfig",
+    "build_query_config",
+    # turnkey runner
+    "list_and_paginate",
+    "ScopeFn",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

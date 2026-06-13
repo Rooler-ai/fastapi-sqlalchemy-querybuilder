@@ -39,16 +39,21 @@ GET /users?filters={"status":{"$eq":"active"}}&sort=created_at:desc&search=jdoe
 
 ## Pagination
 
-`build_query` returns a plain `Select`, so it composes with whatever pagination
-you already use — `.limit()/.offset()`, a `COUNT(*)` over the same statement, or a
-library such as `fastapi-pagination`:
+The library ships an offset-pagination envelope and a turnkey runner — see
+[Pagination & query-config](pagination.md):
 
 ```python
-from fastapi_pagination.ext.sqlalchemy import paginate
+from querybuilder import list_and_paginate
 
-stmt = build_query(User, params).where(User.is_deleted.is_(False))
-page = await paginate(db, stmt)
+rows, meta = await list_and_paginate(
+    db, User, params, page_params,
+    scope=lambda stmt: stmt.where(User.is_deleted.is_(False)),
+)
 ```
+
+Because `build_query` returns a plain `Select`, it also composes with whatever
+pagination you already use — `.limit()/.offset()`, a `COUNT(*)` over the same
+statement, or a library such as `fastapi-pagination`.
 
 Relationship filters/search are correlated `EXISTS`, so the count is correct
 (no fan-out duplicates).

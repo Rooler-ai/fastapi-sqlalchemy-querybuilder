@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-06-13
+
+### Added
+- **Offset pagination** (`querybuilder.pagination`): the `Page[T]` / `PageMeta`
+  response envelope, the `PageParams` dependency (plus a `page_params(default=, max_=)`
+  factory), a turnkey `paginate(db, stmt, params)` runner, and `build_page_meta`
+  for bring-your-own-query endpoints.
+- **Query-config introspection** (`querybuilder.config`): `build_query_config(model)`
+  returns a `QueryConfig` / `FieldConfig` description of a `Queryable` model's
+  filterable fields (logical type, valid operators, enum values), derived from the
+  same `describe_path` / `allowed_operators_for` rules `build_query` enforces — so a
+  filter-builder UI can never drift from what the API actually accepts.
+- **Turnkey list runner** (`querybuilder.runner`): `list_and_paginate(...)`
+  (`build_query` → caller `scope` → eager `options` → `paginate`) and the `ScopeFn`
+  type alias for the caller-owned base scope.
+
+### Changed
+- `pydantic>=2` is now an explicit runtime dependency (already required transitively
+  by `fastapi`); the pagination and query-config models use it.
+
 ## [0.1.0] - 2026-06-02
 
 First public release. A deny-by-default query builder for FastAPI + SQLAlchemy 2.0,

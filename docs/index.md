@@ -29,8 +29,8 @@ pip install fastapi-sqlalchemy-querykit
   an integer → 400). Enums match by value and are Postgres-safe.
 - **Caller-owned scope.** The builder is purely additive — it never adds or
   inspects your tenant / soft-delete / visibility `WHERE`.
-- **Tiny surface.** Runtime dependencies: `fastapi` + `sqlalchemy` only. Ships
-  `py.typed`.
+- **Tiny surface.** Runtime dependencies: `fastapi`, `sqlalchemy`, and `pydantic`
+  (which `fastapi` already requires). Ships `py.typed`.
 
 ## 60-second example
 

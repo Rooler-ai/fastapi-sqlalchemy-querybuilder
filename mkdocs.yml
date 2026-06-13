@@ -35,3 +35,4 @@ nav:
   - Operator reference: operators.md
   - Guide: guide.md
   - FastAPI integration: integration.md
+  - Pagination & query-config: pagination.md

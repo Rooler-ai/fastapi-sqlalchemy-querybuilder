@@ -71,6 +71,7 @@ stmt = build_query(User, params, allowed_filters={"status", "username"})
 - [Operator reference](docs/operators.md) — wire format, every operator, the per-type matrix
 - [Guide](docs/guide.md) — `Queryable`, relationships, search, sort, errors, limits, startup validation
 - [FastAPI integration](docs/integration.md)
+- [Pagination & query-config](docs/pagination.md) — the `Page` envelope, `list_and_paginate`, `build_query_config`
 
 Build the docs site locally: `pip install -e ".[docs]" && mkdocs serve`.
 
