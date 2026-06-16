@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [0.3.0] - 2026-06-16
 
 ### Added
+- **`Time` column support**: clock-time (`Time`) columns now accept ordering and
+  range operators (`$gt`/`$gte`/`$lt`/`$lte`) plus equality, instead of falling to
+  equality/null only. Operands are coerced to `datetime.time` (rejecting malformed
+  values with a 400), and `build_query_config` labels them `type:"time"`. The
+  date-only full-day expansion (which is `DateTime`-specific) does not apply.
 - **Relationship-existence filters**: a filter path may now terminate on a
   **relationship** for `$isnull` / `$isnotnull` only, compiling to NOT EXISTS /
   EXISTS — i.e. "has no related row" (`{"dispatcher": {"$isnull": true}}`) and

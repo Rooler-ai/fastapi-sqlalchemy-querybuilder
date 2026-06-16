@@ -13,6 +13,7 @@ record), so "nullable only" would wrongly reject valid queries.
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from .columns import (
@@ -22,6 +23,7 @@ from .columns import (
     is_integer_column,
     is_numeric_column,
     is_string_column,
+    is_time_column,
 )
 from .dates import parse_datetime
 from .errors import FilterError
@@ -34,6 +36,7 @@ _ORDERING = frozenset({"$gt", "$gte", "$lt", "$lte"})
 _STRING_OPS = _EQUALITY | _SUBSTRING | _NULL
 _NUMERIC_OPS = _EQUALITY | _ORDERING | _NULL
 _DATETIME_OPS = _EQUALITY | _ORDERING | _NULL
+_TIME_OPS = _EQUALITY | _ORDERING | _NULL  # clock-time ordering, no substring
 _BOOLEAN_OPS = frozenset({"$eq", "$ne"}) | _NULL
 #: Conservative default for column types we don't specifically recognize.
 _OTHER_OPS = _EQUALITY | _NULL
@@ -51,6 +54,8 @@ def allowed_operators_for(column: Any) -> frozenset:
         return _NUMERIC_OPS
     if is_datetime_like_column(column):
         return _DATETIME_OPS
+    if is_time_column(column):
+        return _TIME_OPS
     return _OTHER_OPS
 
 
@@ -136,6 +141,8 @@ def _coerce_scalar(column: Any, value: Any) -> Any:
         return _coerce_number(value)
     if is_datetime_like_column(column):
         return _coerce_datetime(value)
+    if is_time_column(column):
+        return _coerce_time(value)
     return value
 
 
@@ -185,4 +192,19 @@ def _coerce_datetime(value: Any) -> str:
     if isinstance(value, str):
         parse_datetime(value)  # raises FilterError (400) on a bad format
         return value
+    raise FilterError("Invalid filter value.")
+
+
+_TIME_FORMATS = ("%H:%M:%S", "%H:%M")
+
+
+def _coerce_time(value: Any):
+    # Returns a ``datetime.time`` so comparisons compile to ``time_col > '14:30'``
+    # correctly rather than reaching SQL as a type-mismatched string.
+    if isinstance(value, str):
+        for fmt in _TIME_FORMATS:
+            try:
+                return datetime.strptime(value, fmt).time()
+            except ValueError:
+                continue
     raise FilterError("Invalid filter value.")

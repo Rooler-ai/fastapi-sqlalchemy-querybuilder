@@ -25,6 +25,7 @@ from .columns import (
     is_integer_column,
     is_numeric_column,
     is_string_column,
+    is_time_column,
 )
 from .errors import FilterError
 from .resolver import describe_path, describe_relationship_leaf
@@ -85,6 +86,8 @@ def _type_label(column: Any) -> str:
         return "number"
     if is_datetime_like_column(column):
         return "datetime"
+    if is_time_column(column):
+        return "time"
     if _is_uuid_column(column):
         # Equality/set comparison only (no substring/ordering) — see allowed_operators_for.
         return "uuid"

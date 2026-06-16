@@ -10,7 +10,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Date, DateTime, Enum, String
+from sqlalchemy import Date, DateTime, Enum, String, Time
 
 
 def _python_type(column: Any):
@@ -46,6 +46,13 @@ def is_string_like_column(column: Any) -> bool:
 
 def is_datetime_like_column(column: Any) -> bool:
     return isinstance(getattr(column, "type", None), (Date, DateTime))
+
+
+def is_time_column(column: Any) -> bool:
+    """True for ``Time`` columns (clock time, no date). Ordering and range apply,
+    but the date-only full-day expansion (which is ``DateTime``-specific) does not,
+    so ``Time`` is kept distinct from :func:`is_datetime_like_column`."""
+    return isinstance(getattr(column, "type", None), Time)
 
 
 def is_integer_column(column: Any) -> bool:
