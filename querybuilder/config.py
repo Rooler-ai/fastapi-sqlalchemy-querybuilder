@@ -27,7 +27,7 @@ from .columns import (
     is_string_column,
 )
 from .resolver import describe_path
-from .validation import allowed_operators_for
+from .validation import operators_for_field
 
 try:  # postgresql-specific UUID type
     from sqlalchemy.dialects.postgresql import UUID as _PGUuid
@@ -114,12 +114,13 @@ def _ordered_ops(ops) -> List[str]:
 
 def build_query_config(model: Any) -> QueryConfig:
     """Build the :class:`QueryConfig` for a ``Queryable`` model from its allowlists."""
+    filter_operators = getattr(model, "__filter_operators__", None)
     filterable: Dict[str, FieldConfig] = {}
     for path in sorted(getattr(model, "__filterable__", frozenset())):
         leaf, _has_to_many = describe_path(model, path.split("."))
         filterable[path] = FieldConfig(
             type=_type_label(leaf),
-            operators=_ordered_ops(allowed_operators_for(leaf)),
+            operators=_ordered_ops(operators_for_field(leaf, path, filter_operators)),
             values=_enum_values(leaf),
         )
     return QueryConfig(

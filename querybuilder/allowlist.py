@@ -61,6 +61,7 @@ def validate_queryable(model) -> None:
     """
     from .errors import FilterError, QueryConfigurationError
     from .resolver import describe_path
+    from .validation import allowed_operators_for
 
     name = getattr(model, "__name__", repr(model))
     for attr, allow_to_many in (
@@ -80,6 +81,22 @@ def validate_queryable(model) -> None:
                     f"{name}.{attr}: path {path!r} crosses a to-many relationship, "
                     f"which cannot be sorted."
                 )
+
+    # Per-field operator restrictions must reference a filterable field and may not
+    # name operators the field's type already forbids (an unreachable declaration).
+    filterable = frozenset(getattr(model, "__filterable__", frozenset()))
+    for path, ops in (getattr(model, "__filter_operators__", None) or {}).items():
+        if path not in filterable:
+            raise QueryConfigurationError(
+                f"{name}.__filter_operators__: {path!r} is not in __filterable__."
+            )
+        leaf, _ = describe_path(model, path.split("."))
+        unreachable = frozenset(ops) - allowed_operators_for(leaf)
+        if unreachable:
+            raise QueryConfigurationError(
+                f"{name}.__filter_operators__: {sorted(unreachable)} not valid for "
+                f"the type of {path!r}."
+            )
 
 
 def validate_queryables(*models) -> None:

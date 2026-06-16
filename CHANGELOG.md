@@ -6,6 +6,21 @@ All notable changes to this project are documented here. The format follows
 
 ## [0.3.0] - 2026-06-16
 
+### Added
+- **Per-field operator allowlist** (`__filter_operators__`): a model may declare
+  `{field_path: {operators}}` to restrict which operators a filterable field
+  accepts, intersected with what its type already allows. This closes the
+  enumeration-oracle gap — a String field could be exposed for exact-match
+  filtering (`$eq`/`$in`) without also exposing the substring family
+  (`$startswith`/`$contains`/…), which leaks stored values (emails, phones) via
+  result counts even without read access to the field. The declared set is the
+  complete whitelist for that field (operators not listed, including `$isnull`,
+  are rejected); fields absent from the map keep their full type-allowed set.
+  `build_query_config` reflects the restriction, and `validate_queryable` rejects
+  at startup a restriction on a non-filterable field or one naming operators the
+  field's type forbids. New helpers `validation.operators_for_field` /
+  `validate_field_operator`.
+
 ### Fixed
 - **Operand values are now type-checked → bad input is a 400, not a 500.** A
   filter operand that did not match its column's Python type (e.g.

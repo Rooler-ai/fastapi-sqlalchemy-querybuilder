@@ -40,7 +40,7 @@ from .operators import (
     get_comparison_operators,
 )
 from .resolver import JoinCache, describe_path, resolve_path
-from .validation import coerce_operand, validate_operator
+from .validation import coerce_operand, validate_field_operator
 
 #: Default bounds on the filter payload (spec §19), overridable per call.
 DEFAULT_MAX_FILTER_BYTES = 8192
@@ -176,8 +176,12 @@ def _field_predicate(model, parts: List[str], operator: str, operand: Any, opera
     if operator not in operators:
         raise FilterError("Invalid or unsupported operator.")
 
+    filter_operators = getattr(model, "__filter_operators__", None)
+    field_path = ".".join(parts)
+
     def make_leaf(column):
-        validate_operator(column, operator)  # type-aware (spec §9), on the leaf
+        # type-aware (spec §9) + per-field operator restriction, on the leaf
+        validate_field_operator(column, operator, field_path, filter_operators)
         if operator in NULL_OPERATORS:
             return operators[operator](column)
         value = coerce_operand(column, operator, operand)  # value-type gate (400 not 500)

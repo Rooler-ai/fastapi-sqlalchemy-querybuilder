@@ -60,6 +60,42 @@ def validate_operator(column: Any, operator: str) -> None:
         raise FilterError("Operator not allowed for this field.")
 
 
+def operators_for_field(
+    column: Any,
+    field_path: Any = None,
+    filter_operators: Any = None,
+) -> frozenset:
+    """Operators permitted for a field: the type-allowed set, intersected with any
+    per-field restriction declared in ``__filter_operators__``.
+
+    ``filter_operators`` is the model's ``{field_path: {operators}}`` map (or None).
+    A field with no entry keeps its full type-allowed set; a restricted field is
+    narrowed to the declared operators (never widened past what the type allows).
+    """
+    allowed = allowed_operators_for(column)
+    if filter_operators:
+        restriction = filter_operators.get(field_path)
+        if restriction is not None:
+            allowed = allowed & frozenset(restriction)
+    return allowed
+
+
+def validate_field_operator(
+    column: Any,
+    operator: str,
+    field_path: Any = None,
+    filter_operators: Any = None,
+) -> None:
+    """Type-aware validation *and* the per-field operator restriction in one gate.
+
+    Raises a generic 400 if ``operator`` is not valid for ``column``'s type or is
+    excluded by the field's ``__filter_operators__`` entry. The message names no
+    field or type, so a probe cannot tell "wrong type" from "restricted".
+    """
+    if operator not in operators_for_field(column, field_path, filter_operators):
+        raise FilterError("Operator not allowed for this field.")
+
+
 _LIST_OPERATORS = frozenset({"$in", "$nin"})
 
 
