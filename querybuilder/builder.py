@@ -40,7 +40,7 @@ from .operators import (
     get_comparison_operators,
 )
 from .resolver import JoinCache, describe_path, resolve_path
-from .validation import validate_operator
+from .validation import coerce_operand, validate_operator
 
 #: Default bounds on the filter payload (spec §19), overridable per call.
 DEFAULT_MAX_FILTER_BYTES = 8192
@@ -180,7 +180,8 @@ def _field_predicate(model, parts: List[str], operator: str, operand: Any, opera
         validate_operator(column, operator)  # type-aware (spec §9), on the leaf
         if operator in NULL_OPERATORS:
             return operators[operator](column)
-        return operators[operator](column, operand)
+        value = coerce_operand(column, operator, operand)  # value-type gate (400 not 500)
+        return operators[operator](column, value)
 
     leaf, _ = describe_path(model, parts)
     predicate = make_leaf(leaf)

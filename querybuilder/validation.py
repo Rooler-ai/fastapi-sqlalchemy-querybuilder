@@ -19,9 +19,11 @@ from .columns import (
     is_boolean_column,
     is_datetime_like_column,
     is_enum_column,
+    is_integer_column,
     is_numeric_column,
     is_string_column,
 )
+from .dates import parse_datetime
 from .errors import FilterError
 
 _EQUALITY = frozenset({"$eq", "$ne", "$in", "$nin"})
@@ -56,3 +58,95 @@ def validate_operator(column: Any, operator: str) -> None:
     """Raise a generic 400 if ``operator`` is not valid for ``column``'s type."""
     if operator not in allowed_operators_for(column):
         raise FilterError("Operator not allowed for this field.")
+
+
+_LIST_OPERATORS = frozenset({"$in", "$nin"})
+
+
+def coerce_operand(column: Any, operator: str, operand: Any) -> Any:
+    """Validate and coerce a filter operand against the leaf column's Python type.
+
+    ``validate_operator`` gates operator-vs-type; this is the *value* gate. Without
+    it a type-mismatched operand (``{"age": {"$gt": "abc"}}``) sails straight into
+    SQL as ``age > 'abc'`` and surfaces as an asyncpg error — an **HTTP 500** for
+    what is plainly bad client input. Here it becomes a generic ``FilterError``
+    (400) instead.
+
+    Returns the coerced operand to build the predicate with (e.g. ``"5"`` -> ``5``
+    for an integer column), so numeric strings still compare correctly rather than
+    reaching the database as text. ``$isnull``/``$isnotnull`` ignore the operand;
+    ``$in``/``$nin`` coerce each element. Enum, string, and unrecognized columns
+    are passed through untouched — enum operands resolve to members downstream
+    (an unmatched value yields no rows, never a 500) and string columns accept any
+    text. The message never names a type, to stay a generic 400.
+    """
+    if operator in _NULL:
+        return operand
+    if operator in _LIST_OPERATORS:
+        if not isinstance(operand, (list, tuple)):
+            raise FilterError("This operator expects a list value.")
+        return [_coerce_scalar(column, element) for element in operand]
+    return _coerce_scalar(column, operand)
+
+
+def _coerce_scalar(column: Any, value: Any) -> Any:
+    if is_enum_column(column):
+        return value
+    if is_boolean_column(column):
+        return _coerce_bool(value)
+    if is_integer_column(column):
+        return _coerce_int(value)
+    if is_numeric_column(column):
+        return _coerce_number(value)
+    if is_datetime_like_column(column):
+        return _coerce_datetime(value)
+    return value
+
+
+def _coerce_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        low = value.strip().casefold()
+        if low in ("true", "1"):
+            return True
+        if low in ("false", "0"):
+            return False
+    raise FilterError("Invalid filter value.")
+
+
+def _coerce_int(value: Any) -> int:
+    # bool is a subclass of int but is never a valid integer operand.
+    if isinstance(value, bool):
+        raise FilterError("Invalid filter value.")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value.strip())
+        except ValueError:
+            raise FilterError("Invalid filter value.") from None
+    raise FilterError("Invalid filter value.")
+
+
+def _coerce_number(value: Any) -> Any:
+    if isinstance(value, bool):
+        raise FilterError("Invalid filter value.")
+    if isinstance(value, (int, float)):
+        return value
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            raise FilterError("Invalid filter value.") from None
+    raise FilterError("Invalid filter value.")
+
+
+def _coerce_datetime(value: Any) -> str:
+    # The string is parsed/range-expanded downstream by ``dates.adjust_date_range``
+    # (which keys off date-only vs full strings), so return it as-is once validated.
+    # A non-string operand would otherwise reach SQL as ``ts > 5`` -> 500.
+    if isinstance(value, str):
+        parse_datetime(value)  # raises FilterError (400) on a bad format
+        return value
+    raise FilterError("Invalid filter value.")

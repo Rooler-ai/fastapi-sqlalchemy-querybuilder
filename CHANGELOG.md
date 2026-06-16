@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), and the project aims to follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-06-16
+
+### Fixed
+- **Operand values are now type-checked → bad input is a 400, not a 500.** A
+  filter operand that did not match its column's Python type (e.g.
+  `{"age": {"$gt": "abc"}}` on an integer column, or a non-numeric element inside
+  `$in`) previously passed straight through to SQLAlchemy and raised at the
+  database (`operator does not exist: integer > character varying`), surfacing as
+  an **HTTP 500**. Operands are now validated/coerced against the leaf column's
+  Python type before the predicate is built, raising a generic `FilterError`
+  (400) on mismatch. Numeric strings are coerced (`"5"` → `5`) so legitimate
+  string-encoded numbers still compare correctly; enum, string, and unrecognized
+  column types are passed through unchanged (enum operands already resolve to
+  members downstream, never a 500). Non-string operands on datetime columns
+  (which would compile to `ts > 5`) are likewise rejected. Closes the class of
+  bug where any client could trivially 500 every list endpoint with malformed
+  input.
+
 ## [0.2.0] - 2026-06-13
 
 ### Added
