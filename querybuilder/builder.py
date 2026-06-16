@@ -39,8 +39,13 @@ from .operators import (
     enum_value_members,
     get_comparison_operators,
 )
-from .resolver import JoinCache, describe_path, resolve_path
-from .validation import validate_operator
+from .resolver import (
+    JoinCache,
+    describe_path,
+    describe_relationship_leaf,
+    resolve_path,
+)
+from .validation import coerce_operand, validate_field_operator
 
 #: Default bounds on the filter payload (spec §19), overridable per call.
 DEFAULT_MAX_FILTER_BYTES = 8192
@@ -176,15 +181,53 @@ def _field_predicate(model, parts: List[str], operator: str, operand: Any, opera
     if operator not in operators:
         raise FilterError("Invalid or unsupported operator.")
 
+    filter_operators = getattr(model, "__filter_operators__", None)
+    field_path = ".".join(parts)
+
+    # A path that terminates on a relationship is valid only for $isnull/$isnotnull,
+    # compiling to NOT EXISTS / EXISTS ("has no related row" / "has one").
+    if operator in NULL_OPERATORS:
+        rel = _maybe_relationship_existence(model, parts)
+        if rel is not None:
+            return _relationship_existence_predicate(
+                model, parts, operator, field_path, filter_operators, rel
+            )
+
     def make_leaf(column):
-        validate_operator(column, operator)  # type-aware (spec §9), on the leaf
+        # type-aware (spec §9) + per-field operator restriction, on the leaf
+        validate_field_operator(column, operator, field_path, filter_operators)
         if operator in NULL_OPERATORS:
             return operators[operator](column)
-        return operators[operator](column, operand)
+        value = coerce_operand(column, operator, operand)  # value-type gate (400 not 500)
+        return operators[operator](column, value)
 
     leaf, _ = describe_path(model, parts)
     predicate = make_leaf(leaf)
     return predicate if len(parts) == 1 else _wrap_relationship(model, parts, predicate)
+
+
+def _maybe_relationship_existence(model, parts: List[str]):
+    """``(rel_attr, is_to_many)`` if ``parts`` ends on a relationship, else None
+    (a column path — handled by the normal leaf logic)."""
+    try:
+        return describe_relationship_leaf(model, parts)
+    except FilterError:
+        return None
+
+
+def _relationship_existence_predicate(
+    model, parts, operator, field_path, filter_operators, rel
+):
+    """Compile ``$isnull``/``$isnotnull`` on a relationship path to NOT EXISTS /
+    EXISTS, honoring any per-field operator restriction on the path."""
+    if filter_operators:
+        restriction = filter_operators.get(field_path)
+        if restriction is not None and operator not in restriction:
+            raise FilterError("Operator not allowed for this field.")
+    final_attr, is_to_many = rel
+    exists = final_attr.any() if is_to_many else final_attr.has()
+    inner = ~exists if operator == "$isnull" else exists
+    return inner if len(parts) == 1 else _wrap_relationship(model, parts, inner)
 
 
 def _wrap_relationship(model, parts: List[str], inner: Any) -> Any:

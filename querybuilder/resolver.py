@@ -72,6 +72,31 @@ def resolve_path(
     raise FilterError("Unknown or disallowed field.")
 
 
+def describe_relationship_leaf(model: Any, path_parts: List[str]) -> Tuple[Any, bool]:
+    """If ``path_parts`` terminates on a **relationship**, return ``(rel_attr,
+    is_to_many)`` where ``rel_attr`` is the final relationship bound to its owner
+    class (so ``.has()`` / ``.any()`` can be called on it). Every earlier segment
+    must be a to-one relationship.
+
+    Used for relationship-existence filters (``$isnull`` / ``$isnotnull`` →
+    NOT EXISTS / EXISTS). Raises :class:`FilterError` if the path does not end on a
+    relationship, or if an intermediate segment is to-many (a "has no X" across a
+    to-many chain is ambiguous and intentionally unsupported).
+    """
+    current = model
+    for index, attr in enumerate(path_parts):
+        candidate = getattr(current, attr, None)
+        prop = getattr(candidate, "property", None)
+        if not isinstance(prop, RelationshipProperty):
+            raise FilterError("Unknown or disallowed field.")
+        if index == len(path_parts) - 1:
+            return candidate, bool(prop.uselist)
+        if prop.uselist:
+            raise FilterError("Unknown or disallowed field.")
+        current = prop.mapper.class_
+    raise FilterError("Unknown or disallowed field.")
+
+
 def describe_path(model: Any, path_parts: List[str]) -> Tuple[Any, bool]:
     """Walk a dotted path WITHOUT joining; return ``(leaf_column, has_to_many)``.
 

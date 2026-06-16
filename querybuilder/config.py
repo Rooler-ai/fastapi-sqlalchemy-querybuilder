@@ -25,9 +25,11 @@ from .columns import (
     is_integer_column,
     is_numeric_column,
     is_string_column,
+    is_time_column,
 )
-from .resolver import describe_path
-from .validation import allowed_operators_for
+from .errors import FilterError
+from .resolver import describe_path, describe_relationship_leaf
+from .validation import operators_for_field
 
 try:  # postgresql-specific UUID type
     from sqlalchemy.dialects.postgresql import UUID as _PGUuid
@@ -84,6 +86,8 @@ def _type_label(column: Any) -> str:
         return "number"
     if is_datetime_like_column(column):
         return "datetime"
+    if is_time_column(column):
+        return "time"
     if _is_uuid_column(column):
         # Equality/set comparison only (no substring/ordering) — see allowed_operators_for.
         return "uuid"
@@ -114,12 +118,27 @@ def _ordered_ops(ops) -> List[str]:
 
 def build_query_config(model: Any) -> QueryConfig:
     """Build the :class:`QueryConfig` for a ``Queryable`` model from its allowlists."""
+    filter_operators = getattr(model, "__filter_operators__", None)
     filterable: Dict[str, FieldConfig] = {}
     for path in sorted(getattr(model, "__filterable__", frozenset())):
-        leaf, _has_to_many = describe_path(model, path.split("."))
+        try:
+            leaf, _has_to_many = describe_path(model, path.split("."))
+        except FilterError:
+            # A relationship-terminal path: only $isnull/$isnotnull apply.
+            describe_relationship_leaf(model, path.split("."))
+            rel_ops = frozenset({"$isnull", "$isnotnull"})
+            restriction = (filter_operators or {}).get(path)
+            if restriction is not None:
+                rel_ops = rel_ops & frozenset(restriction)
+            filterable[path] = FieldConfig(
+                type="relationship",
+                operators=_ordered_ops(rel_ops),
+                values=None,
+            )
+            continue
         filterable[path] = FieldConfig(
             type=_type_label(leaf),
-            operators=_ordered_ops(allowed_operators_for(leaf)),
+            operators=_ordered_ops(operators_for_field(leaf, path, filter_operators)),
             values=_enum_values(leaf),
         )
     return QueryConfig(

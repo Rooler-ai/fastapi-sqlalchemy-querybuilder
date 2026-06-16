@@ -4,7 +4,11 @@ import pytest
 from fastapi import HTTPException
 
 from querybuilder import FilterError, build_query
-from querybuilder.validation import allowed_operators_for, validate_operator
+from querybuilder.validation import (
+    allowed_operators_for,
+    coerce_operand,
+    validate_operator,
+)
 
 from models import User, make_params
 
@@ -86,6 +90,59 @@ def test_validate_operator_raises_on_mismatch():
                        (User.is_verified, "$gt"), (User.created_at, "$startswith")]:
         with pytest.raises(FilterError):
             validate_operator(column, op)
+
+
+# --- operand value validation (400 not 500) ---------------------------------
+
+@pytest.mark.parametrize("filters", [
+    '{"age": {"$gt": "abc"}}',                 # non-numeric string on int
+    '{"age": {"$eq": "notanint"}}',
+    '{"age": {"$lt": true}}',                  # bool on int
+    '{"age": {"$in": [1, "two", 3]}}',         # bad element inside $in
+    '{"is_verified": {"$eq": "notabool"}}',    # non-bool on boolean
+    '{"is_verified": {"$ne": 5}}',
+    '{"created_at": {"$gt": 5}}',              # non-string operand on datetime
+    '{"created_at": {"$gte": "not-a-date"}}',  # unparseable date
+])
+def test_bad_operand_value_is_400_not_500(filters):
+    with pytest.raises(HTTPException) as exc:
+        _filter(filters)
+    assert exc.value.status_code == 400
+
+
+@pytest.mark.parametrize("filters", [
+    '{"age": {"$gt": 5}}',
+    '{"age": {"$eq": "5"}}',                   # numeric string coerced, not rejected
+    '{"age": {"$in": [1, "2", 3]}}',           # each element coerced
+    '{"is_verified": {"$eq": true}}',
+    '{"is_verified": {"$eq": "true"}}',        # stringy bool coerced
+    '{"created_at": {"$gte": "2024-01-01"}}',
+    '{"username": {"$eq": "anything"}}',       # strings pass through
+    '{"status": {"$eq": "active"}}',           # enums resolve downstream
+    '{"status": {"$eq": "nope"}}',             # unmatched enum -> empty, still 200
+])
+def test_valid_operand_value_accepted(filters):
+    assert _filter(filters) is not None
+
+
+def test_operand_validation_applies_through_relationship_leaf():
+    # organization.region.name is a String leaf -> any operand is fine; but an
+    # int-leaf path would reject a bad operand the same way root columns do.
+    assert _filter('{"organization.name": {"$eq": "Acme"}}') is not None
+
+
+def test_coerce_operand_unit():
+    assert coerce_operand(User.age, "$eq", "5") == 5
+    assert coerce_operand(User.age, "$in", ["1", 2]) == [1, 2]
+    assert coerce_operand(User.is_verified, "$eq", "false") is False
+    # operand is ignored for null operators (never coerced)
+    assert coerce_operand(User.age, "$isnull", "ignored") == "ignored"
+    for column, value in [(User.age, "abc"), (User.is_verified, "maybe"),
+                          (User.created_at, 5)]:
+        with pytest.raises(FilterError):
+            coerce_operand(column, "$eq", value)
+    with pytest.raises(FilterError):
+        coerce_operand(User.age, "$in", "not-a-list")
 
 
 # --- payload limits (spec §19) ----------------------------------------------

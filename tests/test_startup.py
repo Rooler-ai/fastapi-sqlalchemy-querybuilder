@@ -50,9 +50,16 @@ def test_path_through_non_relationship_raises(monkeypatch):
         validate_queryable(Item)
 
 
-def test_bare_relationship_path_raises(monkeypatch):
-    # A relationship with no leaf column is not a valid field path.
+def test_bare_relationship_path_allowed_in_filterable(monkeypatch):
+    # A relationship-terminal path is valid in __filterable__: it compiles to
+    # $isnull/$isnotnull -> NOT EXISTS / EXISTS ("has no related row").
     monkeypatch.setattr(Item, "__filterable__", frozenset({"tags"}))
+    validate_queryable(Item)  # no raise
+
+
+def test_bare_relationship_path_rejected_in_searchable(monkeypatch):
+    # Search and sort still require a column leaf — a bare relationship is invalid.
+    monkeypatch.setattr(Item, "__searchable__", frozenset({"tags"}))
     with pytest.raises(QueryConfigurationError):
         validate_queryable(Item)
 
