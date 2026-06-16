@@ -26,7 +26,8 @@ from .columns import (
     is_numeric_column,
     is_string_column,
 )
-from .resolver import describe_path
+from .errors import FilterError
+from .resolver import describe_path, describe_relationship_leaf
 from .validation import operators_for_field
 
 try:  # postgresql-specific UUID type
@@ -117,7 +118,21 @@ def build_query_config(model: Any) -> QueryConfig:
     filter_operators = getattr(model, "__filter_operators__", None)
     filterable: Dict[str, FieldConfig] = {}
     for path in sorted(getattr(model, "__filterable__", frozenset())):
-        leaf, _has_to_many = describe_path(model, path.split("."))
+        try:
+            leaf, _has_to_many = describe_path(model, path.split("."))
+        except FilterError:
+            # A relationship-terminal path: only $isnull/$isnotnull apply.
+            describe_relationship_leaf(model, path.split("."))
+            rel_ops = frozenset({"$isnull", "$isnotnull"})
+            restriction = (filter_operators or {}).get(path)
+            if restriction is not None:
+                rel_ops = rel_ops & frozenset(restriction)
+            filterable[path] = FieldConfig(
+                type="relationship",
+                operators=_ordered_ops(rel_ops),
+                values=None,
+            )
+            continue
         filterable[path] = FieldConfig(
             type=_type_label(leaf),
             operators=_ordered_ops(operators_for_field(leaf, path, filter_operators)),

@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [0.3.0] - 2026-06-16
 
 ### Added
+- **Relationship-existence filters**: a filter path may now terminate on a
+  **relationship** for `$isnull` / `$isnotnull` only, compiling to NOT EXISTS /
+  EXISTS — i.e. "has no related row" (`{"dispatcher": {"$isnull": true}}`) and
+  "has one". To-one uses `~rel.has()` / `rel.has()`, to-many uses `~rel.any()` /
+  `rel.any()`. Intermediate to-many segments remain unsupported (a "has no X"
+  across a to-many chain is ambiguous). Such paths are now legal in
+  `__filterable__` (still rejected in `__sortable__` / `__searchable__`, which
+  require a column), `validate_queryable` accepts them, and `build_query_config`
+  surfaces them as `type:"relationship"` with `["$isnull","$isnotnull"]`. New
+  resolver helper `describe_relationship_leaf`.
 - **Per-field operator allowlist** (`__filter_operators__`): a model may declare
   `{field_path: {operators}}` to restrict which operators a filterable field
   accepts, intersected with what its type already allows. This closes the

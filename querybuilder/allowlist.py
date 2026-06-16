@@ -60,7 +60,7 @@ def validate_queryable(model) -> None:
     :class:`QueryConfigurationError`.
     """
     from .errors import FilterError, QueryConfigurationError
-    from .resolver import describe_path
+    from .resolver import describe_path, describe_relationship_leaf
     from .validation import allowed_operators_for
 
     name = getattr(model, "__name__", repr(model))
@@ -73,6 +73,14 @@ def validate_queryable(model) -> None:
             try:
                 _, has_to_many = describe_path(model, path.split("."))
             except FilterError:
+                # In __filterable__ a path may instead terminate on a relationship
+                # (valid for $isnull/$isnotnull → NOT EXISTS / EXISTS).
+                if attr == "__filterable__":
+                    try:
+                        describe_relationship_leaf(model, path.split("."))
+                        continue
+                    except FilterError:
+                        pass
                 raise QueryConfigurationError(
                     f"{name}.{attr}: path {path!r} does not resolve to a column."
                 )
